@@ -13,6 +13,7 @@ const lengths: { id: Length; label: string; goal: number }[] = [
   { id: 'medium', label: '中', goal: 6000 },
   { id: 'long', label: '长', goal: 8000 },
 ];
+const pagesPreview = import.meta.env.VITE_PAGES_PREVIEW === 'true';
 
 type Generation = { controller: AbortController; id?: string };
 type StoryContext = { analysis?: StoryAnalysis; direction?: string; state?: StoryState };
@@ -294,12 +295,17 @@ export default function Reader() {
     <main className="reader">
       <header className="reader-header">
         <span className="reader-brand"><BookOpen aria-hidden="true" size={21} /> 续章工坊</span>
-        <button type="button" className="model-settings-trigger" disabled={inputBusy} onClick={() => setModelOpen(true)}>
+        <button type="button" className="model-settings-trigger" disabled={inputBusy || pagesPreview} onClick={() => setModelOpen(true)}>
           <Settings2 aria-hidden="true" size={16} /> 模型设置
-          <span className="model-settings-status" data-ready={modelTested}>{modelTested ? '已连接' : modelConfig.apiKey && modelConfig.model ? '已填写' : '未设置'}</span>
+          <span className="model-settings-status" data-ready={modelTested}>{pagesPreview ? '预览' : modelTested ? '已连接' : modelConfig.apiKey && modelConfig.model ? '已填写' : '未设置'}</span>
         </button>
       </header>
 
+      {pagesPreview && <aside className="pages-preview" aria-label="产品预览说明">
+        <strong>产品页面预览</strong>
+        <p>这个页面用于浏览产品界面。录屏识别、模型连接和续写需要后端服务，当前预览暂不可用。</p>
+        <a href="https://github.com/DarkHummingbird/novelflow-studio#本地运行">查看项目与本地运行方式 ↗</a>
+      </aside>}
       <section className="reader-input" aria-labelledby="reader-title">
         <h1 id="reader-title">从小说录屏续写</h1>
         <div className="recording-panel">
@@ -315,7 +321,7 @@ export default function Reader() {
               event.currentTarget.value = '';
               if (file) void importRecording(file);
             }} />
-          <button className="recording-button" disabled={inputBusy} onClick={() => videoPicker.current?.click()}>
+          <button className="recording-button" disabled={inputBusy || pagesPreview} onClick={() => videoPicker.current?.click()}>
             <Upload aria-hidden="true" size={17} />{extracting ? '正在识别…' : '选择录屏'}
           </button>
           {extracting && <button className="reader-link" onClick={() => extraction.current?.abort()}>取消识别</button>}
@@ -363,8 +369,8 @@ export default function Reader() {
           </div>
         </fieldset>
         <label className="analysis-toggle"><input type="checkbox" checked={askAnalysis} disabled={inputBusy} onChange={(event) => setAskAnalysis(event.target.checked)} /> 生成前确认前文分析和续写方向（默认自动继续）</label>
-        {!modelConfig.apiKey && <p className="model-inline-hint">开始前请先 <button type="button" className="reader-link" onClick={() => setModelOpen(true)}>设置模型与 API Key</button></p>}
-        <button className="reader-primary" disabled={inputBusy || needsReview || modelBusy || !modelConfig.apiKey || !modelConfig.model || !chars || chars > 8000} onClick={() => void start()}>
+        {!pagesPreview && !modelConfig.apiKey && <p className="model-inline-hint">开始前请先 <button type="button" className="reader-link" onClick={() => setModelOpen(true)}>设置模型与 API Key</button></p>}
+        <button className="reader-primary" disabled={pagesPreview || inputBusy || needsReview || modelBusy || !modelConfig.apiKey || !modelConfig.model || !chars || chars > 8000} onClick={() => void start()}>
           {busy ? (waitingAnalysis ? '等待确认分析…' : analysis ? '正在续写…' : '正在分析…') : '开始续写'} <ArrowDown aria-hidden="true" size={17} />
         </button>
       </section>

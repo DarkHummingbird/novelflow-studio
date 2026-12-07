@@ -8,7 +8,9 @@ export default defineConfig({
     rollupOptions: {
       input: {
         app: fileURLToPath(new URL('./index.html', import.meta.url)),
-        admin: fileURLToPath(new URL('./admin/index.html', import.meta.url)),
+        ...(process.env.VITE_PAGES_PREVIEW === 'true' ? {} : {
+          admin: fileURLToPath(new URL('./admin/index.html', import.meta.url)),
+        }),
       },
     },
   },
