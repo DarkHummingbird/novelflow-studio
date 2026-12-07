@@ -1,17 +1,55 @@
+<div align="center">
+
 # 续章工坊
 
-在桌面网页上传小说滚动录屏，核对识别出的前文，查看主线、人物和当前矛盾，再生成续章。如果只有文字，也可以粘贴前文或上传 TXT。
+**从小说录屏，到一篇可以继续阅读的续章。**
 
-| 入口 | 用途 |
-| --- | --- |
-| [续章工坊](http://127.0.0.1:4173/) | 上传录屏、确认前文、续写、登录、订阅与充值 |
-| [管理后台](http://127.0.0.1:4173/admin) | 订阅与定价、支付订单、模型配置和用量 |
+面向小说读者的桌面网页工具：识别滚动录屏中的文字，梳理已有剧情，衔接最后一句生成续章。
 
-详细说明见 [项目说明书](docs/项目说明书.md)、[功能文档](docs/功能文档.md) 和 [用户全流程](docs/用户全流程.md)。
+[功能介绍](#能做什么) · [使用流程](#使用流程) · [本地运行](#本地运行) · [项目文档](#项目文档)
 
-## 本地启动
+</div>
 
-使用 Node.js 22.13+。在 macOS 上安装 Xcode Command Line Tools，以便构建使用 AVFoundation 和 Apple Vision 的录屏识别程序。
+## 为什么做这个项目
+
+阅读时遇到未完结的故事，读者可能想知道人物接下来会怎样。但不少阅读页面不便复制文字，手动整理前文很费时间；直接让模型续写，也容易忽略已有情节或与最后的场景脱节。
+
+续章工坊以**滚动录屏**作为主要输入：先识别并核对前文，再分析人物、主线和未解线索，最后分段续写。无法录屏时，也可以粘贴文字或上传 TXT。
+
+## 能做什么
+
+- **录屏识别与人工核对**：上传 MP4、MOV 或 M4V 录屏，识别滚动文字、拼接画面，支持对照视频修正并确认前文。
+- **故事分析与方向选择**：梳理人物目标、关系与认知、已确认事实、未证实线索和当前场景。默认自动继续；也可先确认分析，选择或输入希望发展的方向。
+- **分段续写与故事状态**：从前文结尾接着写，逐段更新人物状态、已发生事件和待解线索，并根据所选方向安排续写。
+- **结果检查与修改**：检查长度、格式、重复及主线结尾；对结果提出意见，可重写整篇或选中的部分，也可以追加结尾、切换和对比本次页面中的版本。
+- **自带模型账户**：无需注册，在网页模型设置中填写自己的 DeepSeek 或 Gemini API Key，选择可用模型；费用由对应服务商账户承担。
+
+> 小说内容、分析和已生成的上下文会发送给所选模型服务商。模型生成与结尾检查可能出错，结果需要自行阅读确认；选择的续写长度是目标值，实际篇幅可能有偏差。
+
+## 使用流程
+
+```mermaid
+flowchart LR
+    A[上传滚动录屏] --> B[识别并核对前文]
+    C[粘贴文字或上传 TXT] --> B
+    B --> D[设置个人模型 Key]
+    D --> E[分析前文]
+    E --> F{需要确认方向？}
+    F -->|默认自动| G[分段续写与更新故事状态]
+    F -->|手动确认| H[确认分析、选择或输入方向]
+    H --> G
+    G --> I[基础检查与结尾检查]
+    I --> J[阅读、修改或下载 TXT]
+```
+
+1. 上传录屏并核对识别结果；也可以用文字或 TXT 提供前文。
+2. 打开右上角「模型设置」，填写自己的 API Key 并选择模型，可先测试连接。
+3. 选择续写长度；需要控制方向时，勾选「生成前确认前文分析和续写方向」。
+4. 开始续写，阅读结果；如不满意，可以提出修改意见、选中片段修改或继续补写结尾。
+
+## 本地运行
+
+需要 **Node.js 22.13+**。录屏识别使用 macOS 的 AVFoundation 和 Apple Vision，需要安装 Xcode Command Line Tools。
 
 ```bash
 npm ci
@@ -19,44 +57,42 @@ npm run build
 npm start
 ```
 
-服务默认监听 `127.0.0.1:4173`，通过 `PORT` 可修改端口。`NF_DB_PATH` 默认为 `data/novelflow.sqlite`。macOS 构建产出 `dist-server/ocr-video`。单独部署识别程序时，`NF_OCR_BIN` 可指定可执行文件路径。该程序接收视频本地路径，向标准输出写出按时间排序的 `[{ "at": 秒数, "lines": [{ "text": "文字", "y": 屏幕纵向归一坐标 }] }]`。
+浏览器打开 [http://127.0.0.1:4173/](http://127.0.0.1:4173/)。默认仅监听本机；`PORT` 可修改端口，`NF_DB_PATH` 可修改 SQLite 数据库位置。macOS 构建时会生成 `dist-server/ocr-video`；其他环境需要通过 `NF_OCR_BIN` 提供兼容的录屏识别程序。
 
-## 模型、登录与在线支付
+录屏支持 MP4、MOV、M4V，最长 3 分钟、最大 100 MB。识别完成后删除临时录屏；小说前文支持 1–8,000 个非空白字符。TXT 需为 UTF-8 编码。
 
-| 用途 | 配置 |
-| --- | --- |
-| 续写模型 | 在后台「模型与开关」保存 DeepSeek 或 Gemini 的 API Key，添加并测试档位。也可通过 `NF_PROVIDER_KEY`、`NF_MODEL` 与 `NF_UPSTREAM` 运行兼容接口的旧配置 |
-| 管理登录 | 本机可运行 `node scripts/init-local-admin.mjs` 初始化仅密码登录，重启后读取 `data/管理员密码.txt`。TOTP 登录可设置 `NF_ADMIN_PASSWORD_HASH` 和 `NF_ADMIN_TOTP_SECRET`。密码哈希由 `node scripts/admin-password.mjs` 从标准输入生成。TOTP 使用至少 26 个随机 Base32 字符，设置为 SHA-1、6 位、30 秒 |
-| 短信网关 | `NF_SMS_WEBHOOK` 为 HTTPS 地址，`NF_SMS_WEBHOOK_TOKEN` 用于 Bearer 鉴权。服务发送 JSON `{ phone, code, expiresIn: 300 }`，网关成功时返回 2xx。本地测试可把 `NF_SMS_DEV_INBOX` 指向私有收件文件 |
-| 加密存储模型 Key | 通过本机初始化脚本启用。自行部署时设置 32 字节十六进制 `NF_SETTINGS_SECRET`。后台按厂商加密保存 Key |
-| 成本单价 | 默认环境档使用 `NF_INPUT_COST_PER_MILLION` 和 `NF_OUTPUT_COST_PER_MILLION`，单位是元/百万 tokens |
-| 在线支付 | 用 `NF_STRIPE_SECRET_KEY`、`NF_STRIPE_WEBHOOK_SECRET`、`NF_PUBLIC_ORIGIN` 启用 Stripe Checkout |
-| 订阅和充值 | 在后台「订阅与定价」设置订阅价格、有效天数和篇数，以及可售充值金额和基础单篇价格。商品价格以人民币分录入。每档余额单价在「模型与开关」用元填写 |
-| HTTPS 反代 | 上线反代需支持 SSE，使用 `NF_SECURE_COOKIE=1`。仅在本机可信反代覆盖转发头时设置 `NF_TRUST_PROXY=1` |
+## 模型与费用
 
-录屏支持 MP4、MOV 和 M4V，最长 3 分钟，最大 100 MB。服务端识别完成后删除临时录屏。用户确认前文并开始续写时，模型服务收到原样的前文，用于分析和逐段续写。TXT 导入在浏览器中读取，支持 UTF-8。
+在「模型设置」中选择 DeepSeek 或 Gemini，填写对应服务商的 Key，选择预设模型、查询可用模型或手动输入模型 ID。同一厂商的模型能否调用，以对应账户权限为准。
 
-### 配置 DeepSeek 和 Gemini
+Key 仅保存在当前页面内存，刷新后需要重新填写；请求由本项目后端转发到所选服务商，不写入项目数据库。请只在信任的部署环境中输入密钥。分析、续写、结尾检查、修改、重试和连接测试都可能产生模型费用；取消或失败前已经发生的调用也可能计费。
 
-1. 打开管理后台「模型与开关」，在厂商卡片粘贴并保存 Key。两家各用自己的 Key，同一家多个档位共用此 Key。
-2. 点击「查看可用模型」查询厂商目录。也可直接使用页面预设，再用档位上的「测试连通」检验该 Key 是否能调用所选型号。实际权限、用量与价格由厂商账号决定。
-3. 在「续写档位」选厂商和具体模型，填写用户看到的档位名和单篇价格。价格留空时沿用「订阅与定价」的基础单篇价格。保存后可测试、设为默认或停用。
-4. 已登录用户可选已启用且接入 Key 的档位。有可用订阅篇数时，各档统一扣 1 篇。使用余额时才按所选档位的页面报价结算。游客试写使用默认档。
+前文草稿会保存在当前浏览器；生成版本只在当前页面保留，刷新或关闭前请复制或下载。
 
-[DeepSeek 官方模型](https://api-docs.deepseek.com/quick_start/pricing/) · [Gemini 官方模型](https://aistudio.google.com/docs/models) · [Gemini API Key](https://aistudio.google.com/docs/api-key)
+## 架构与部署边界
 
-### 支付配置
+```text
+浏览器 → Node.js API → DeepSeek / Gemini
+   │          ├── Apple Vision 录屏识别（macOS）
+   │          └── SQLite 运行记录
+   └── 当前浏览器保存前文草稿
+```
 
-- `NF_PUBLIC_ORIGIN` 填用户访问的站点地址。正式收款使用公开的 HTTPS 地址。Stripe 收银台付款完成后返回此站点。
-- 在 Stripe 配置 `/api/payments/stripe/webhook` 的完整 HTTPS URL，订阅 `checkout.session.completed`、`checkout.session.async_payment_succeeded`、`checkout.session.async_payment_failed` 和 `checkout.session.expired`。将对应端点的签名密钥与 API 密钥配置到同一测试或正式环境。
-- 订单使用人民币分保存金额。服务端核对签名、订单号、币种、金额和支付状态后入账。回到网站时也可向支付服务核对状态。重复通知会返回原订单结果。订阅采用一次性付款，到期可手动续购。
-- 历史已入账订单、现有篇数和余额继续保留。旧商品中符合新订阅或等额充值结构的配置会自动归类。正式商户收款未联调，退款也没有自动回收篇数或余额。正式上线前应向支付服务商确认商户可接受的付款方式，以及平台内充值余额的适用限制。
+GitHub Pages 只能托管静态页面，不能独立运行本项目的 Node.js 后端、数据库或 OCR。对外访问需要部署支持 HTTPS 和 SSE 的后端；Linux 环境还需要另行提供兼容的 OCR 实现。当前仓库并不代表已有可公开使用的在线服务。
 
-支付接口参考 [Stripe 订单交付](https://docs.stripe.com/checkout/fulfillment?ui=full-page)、[Stripe Webhook 签名](https://docs.stripe.com/webhooks/signature)和 [Stripe 业务限制](https://stripe.com/legal/restricted-businesses)。
+历史账号、订单和管理后台代码仍保留，但不属于当前用户端流程；旧收费与登录冒烟脚本不适用于当前页面。
 
-## 检查与开发
+## 项目文档
 
-- `npm run verify` 运行单测、类型检查与构建。
-- `npm run smoke:models` 用两个本地厂商桩和 Chrome 验证模型配置、Key 复用、订阅额度和按档位余额扣款。
-- `npm run smoke:commerce` 使用临时 SQLite、短信收件箱、模型桩和 Chrome 验证登录、支付确认、余额入账和结算。设置 `NF_TEST_RECORDING` 为本地录屏路径可同时运行实际 OCR 和前文确认流程。
-- `npm run dev` 提供前端热更新。另开进程用 `npm start` 启动 API，Vite 将 `/api` 转发到本地 4173。开发后台入口为 `/admin/`。
+- [项目说明书](docs/项目说明书.md)：定位、功能和运行边界。
+- [功能文档](docs/功能文档.md)：输入、模型、分析与修改功能。
+- [用户全流程](docs/用户全流程.md)：从录屏或文字到阅读续章的流程图。
+
+## 开发与验证
+
+```bash
+npm run verify             # 单元测试、类型检查和构建
+npm run smoke:user-model   # 临时数据库与模拟模型的用户 Key 流程
+```
+
+前端开发可运行 `npm run dev`，并在另一个终端运行 `npm start` 启动 API。

@@ -74,9 +74,9 @@ function acceptsModel(vendor: ModelVendor, id: unknown): id is string {
     : id.startsWith('gemini-') && !/(?:^|-)(?:embedding|tts|live|image|robotics|audio|computer-use)(?:-|$)/.test(id);
 }
 
-export async function fetchVendorModels(vendor: unknown): Promise<CatalogModel[]> {
+export async function fetchVendorModels(vendor: unknown, suppliedKey?: string): Promise<CatalogModel[]> {
   if (!isModelVendor(vendor)) throw new RequestError(400, 'invalid_input');
-  const key = vendorKey(vendor);
+  const key = suppliedKey ?? vendorKey(vendor);
   if (!key) throw new RequestError(400, 'model_unconfigured');
   const results = new Map<string, CatalogModel>();
   let next = '';

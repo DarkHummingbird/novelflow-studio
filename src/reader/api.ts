@@ -1,14 +1,21 @@
 import { readSSE } from '../lib/api';
-import type { StoryAnalysis } from '../lib/story-analysis';
-import type { Account } from './account';
+import type { StoryAnalysis, StoryState } from '../lib/story-analysis';
+import type { ModelVendor } from '../lib/model-vendors';
+
+export type UserModel = { vendor: ModelVendor; apiKey: string; model: string };
 
 export type Length = 'short' | 'medium' | 'long';
 export type StreamEvent =
   | { type: 'meta'; id: string }
   | { type: 'analysis'; analysis: StoryAnalysis }
+  | { type: 'confirm_analysis' }
+  | { type: 'checking_ending' }
+  | { type: 'planning_direction' }
+  | { type: 'story_context'; analysis: StoryAnalysis; direction: string }
+  | { type: 'story_state'; state: StoryState }
   | { type: 'delta'; text: string }
   | { type: 'reset'; text: string }
-  | { type: 'done'; text: string; charged: boolean; chargedCents: number; account: Account }
+  | { type: 'done'; text: string; qualityPassed: boolean; completion: 'complete' | 'incomplete' | 'unknown'; endingReason: string }
   | { type: 'error'; code: string };
 
 export class ReaderError extends Error {
@@ -45,10 +52,10 @@ export async function extractText(file: File, session: string, signal: AbortSign
 }
 
 export async function streamStory(
-  text: string, length: Length, session: string, signal: AbortSignal, maxCharge: number, tierId: string,
+  text: string, length: Length, model: UserModel, signal: AbortSignal, confirmAnalysis: boolean,
   onEvent: (event: StreamEvent) => void,
 ) {
-  const response = await request('/generate', session, { text, length, maxCharge, tierId }, signal);
+  const response = await request('/generate', '', { text, length, model, confirmAnalysis }, signal);
   let completed = false;
   await readSSE(response, (data) => {
     const event = JSON.parse(data) as StreamEvent;
@@ -87,8 +94,19 @@ const messages: Record<string, string> = {
   tier_unavailable: '该续写档位已停用，请重新选一个档位。',
   length_unavailable: '当前暂不支持这个续写长度。',
   rate_limited: '操作过于频繁，请稍后重试。',
-  cancelled: '已停止生成，本次不扣次数。',
-  analysis_failed: '前文分析未完成，可以重试。本次不扣次数或余额。',
+  cancelled: '已停止生成，已调用的模型服务可能产生费用。',
+  analysis_failed: '前文分析未完成，可以重试；已经完成的模型调用可能产生费用。',
+  planning_failed: '无法按所选方向生成分段计划，请重试；已经完成的模型调用可能产生费用。',
+  model_required: '请先填写模型和 API Key。',
+  invalid_model_config: '请检查 API Key 和模型名称。',
+  vendor_key_invalid: 'API Key 无效或没有权限，请检查后重试。',
+  vendor_balance: '模型账户余额不足，请到服务商平台充值。',
+  vendor_rate_limited: '模型服务限流或额度不足，请稍后重试。',
+  vendor_model_missing: '模型不可用，请检查模型名称和账户权限。',
+  vendor_unreachable: '无法连接模型服务，请稍后重试。',
+  model_test_failed: '模型连接测试失败，请检查网络、模型和账户余额。',
+  revision_length: '修改后的正文过长，请缩小修改范围后重试。',
+  revision_truncated: '模型输出达到上限，修改未完成。原版本已保留，请选择部分内容修改。',
   unavailable: '服务暂时繁忙，请稍后重试。',
 };
 

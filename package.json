@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "verify": "npm test && npm run build",
     "smoke:commerce": "node scripts/smoke-commerce.mjs",
+    "smoke:user-model": "node scripts/smoke-user-model.mjs",
     "smoke:models": "node scripts/smoke-models.mjs"
   },
   "dependencies": {

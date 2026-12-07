@@ -31,7 +31,8 @@ type Input = {
   最后一句原文: string;
   紧邻结尾原文: string;
   故事分析: typeof analysis;
-  已发生的续章记录: { events?: string[]; excerpt?: string }[];
+  持续更新的故事状态?: { events: string[]; pendingExcerpts: string[] };
+  先前故事状态?: { events: string[]; pendingExcerpts: string[] };
   目标非空白字数: number;
   本段修改建议: string[];
 };
@@ -51,6 +52,7 @@ describe('web story analysis and continuation', () => {
     const writing: Input[] = [];
     let memoryCalls = 0;
     call.mockImplementation(async (_, req) => {
+      if (req.system.startsWith('逐项检查用户选择')) return response(JSON.stringify({ complete: true, reason: '主线有结果' }), req);
       const data = payload(req);
       if (data.各段目标非空白字数) {
         expect(data.前文).toBe(source);
@@ -73,14 +75,15 @@ describe('web story analysis and continuation', () => {
     expect(writing.every((data) => data.前文 === source)).toBe(true);
     expect(writing[0].紧邻结尾原文).toBe(source);
     expect(writing[0].故事分析.characters.map(({ name }) => name)).toEqual(['林舟']);
-    expect(writing[1].已发生的续章记录[0].events).toEqual([firstEvent]);
-    expect(writing[2].已发生的续章记录.map(({ events }) => events)).toEqual([[firstEvent], undefined]);
-    expect(writing[2].已发生的续章记录[1].excerpt).toBe(draftFor(2, writing[1].目标非空白字数));
+    expect(writing[1].持续更新的故事状态?.events).toEqual([firstEvent]);
+    expect(writing[2].持续更新的故事状态?.events).toEqual([firstEvent]);
+    expect(writing[2].持续更新的故事状态?.pendingExcerpts).toEqual([draftFor(2, writing[1].目标非空白字数)]);
   });
 
   it('repairs only the rejected part and preserves its accepted prefix', async () => {
     const writing: Input[] = [];
     call.mockImplementation(async (_, req) => {
+      if (req.system.startsWith('逐项检查用户选择')) return response(JSON.stringify({ complete: true, reason: '主线有结果' }), req);
       const data = payload(req);
       if (data.各段目标非空白字数) return response(JSON.stringify(analysis), req);
       if (data.已写本段) return response(JSON.stringify({ events: [firstEvent] }), req);
@@ -96,6 +99,84 @@ describe('web story analysis and continuation', () => {
     expect(writing[2].本段修改建议[0]).toContain('至少写');
     expect(writing[3].本段修改建议).toEqual([]);
     expect(events).toContainEqual({ type: 'reset', text: draftFor(1, writing[0].目标非空白字数) });
+  });
+
+
+  it('checks unresolved endings and appends a conclusion without changing earlier parts', async () => {
+    let reviews = 0;
+    call.mockImplementation(async (_, req) => {
+      if (req.system.startsWith('逐项检查用户选择')) return response(JSON.stringify({ complete: ++reviews > 1, reason: '还没有见面' }), req);
+      if (req.system.startsWith('你是小说续写主笔')) return response('他们终于见面，真相得到了交代。', req);
+      const data = payload(req);
+      if (data.各段目标非空白字数) return response(JSON.stringify(analysis), req);
+      if (data.已写本段) return response(JSON.stringify({ events: [firstEvent] }), req);
+      return response(draftFor(data.当前部分, data.目标非空白字数), req);
+    });
+    const result = await run();
+    expect(reviews).toBe(2);
+    expect(result.completion).toBe('complete');
+    expect(result.text).toContain(draftFor(1, 1334));
+    expect(result.text).toContain('他们终于见面，真相得到了交代。');
+  });
+
+  it('treats explicit unmet user direction as incomplete even if the reviewer says complete', async () => {
+    let reviews = 0;
+    call.mockImplementation(async (_, req) => {
+      if (req.system.startsWith('逐项检查用户选择')) return response(JSON.stringify({ complete: true, missing: ++reviews === 1 ? ['母亲去世真相尚未查清'] : [], reason: '核查' }), req);
+      if (req.system.startsWith('你是小说续写主笔')) return response('她查明了母亲去世的真相。', req);
+      const data = payload(req);
+      if (data.各段目标非空白字数) return response(JSON.stringify(analysis), req);
+      if (data.已写本段) return response(JSON.stringify({ events: [firstEvent] }), req);
+      return response(draftFor(data.当前部分, data.目标非空白字数), req);
+    });
+    const result = await run();
+    expect(reviews).toBe(2);
+    expect(result.text).toContain('她查明了母亲去世的真相。');
+  });
+
+  it('does not claim a complete ending when the review is unavailable', async () => {
+    call.mockImplementation(async (_, req) => {
+      if (req.system.startsWith('逐项检查用户选择')) throw new Error('offline');
+      const data = payload(req);
+      if (data.各段目标非空白字数) return response(JSON.stringify(analysis), req);
+      if (data.已写本段) return response(JSON.stringify({ events: [firstEvent] }), req);
+      return response(draftFor(data.当前部分, data.目标非空白字数), req);
+    });
+    const result = await run();
+    expect(result.completion).toBe('unknown');
+    expect(result.charged).toBe(false);
+    expect(result.text.length).toBeGreaterThan(3000);
+  });
+
+  it('replans the selected direction and propagates cumulative state into writing and ending review', async () => {
+    const written: Record<string, any>[] = [];
+    const memories: Record<string, any>[] = [];
+    let ending: Record<string, any> | undefined;
+    call.mockImplementation(async (_, req) => {
+      const data = JSON.parse(req.user);
+      if (req.system.startsWith('逐项检查用户选择')) { ending = data; return response(JSON.stringify({ complete: true, reason: '已回应' }), req); }
+      if (req.system.startsWith('你是小说续写规划师')) {
+        expect(data.用户选择的续写方向).toBe('独立生活');
+        return response(JSON.stringify({ partPlan: ['独立一', '独立二', '独立三'] }), req);
+      }
+      if (data.各段目标非空白字数) return response(JSON.stringify(analysis), req);
+      if (data.已写本段) {
+        memories.push(data);
+        const previous = data.先前故事状态?.events ?? [];
+        return response(JSON.stringify({ events: [...previous, `事件${memories.length}`], openThreads: [] }), req);
+      }
+      written.push(data);
+      return response(draftFor(data.当前部分, data.目标非空白字数), req);
+    });
+    const result = await generateStory(source, 4000, config, new AbortController().signal, () => {}, 9000, () => {},
+      async (a) => ({ analysis: a, direction: '独立生活' }));
+    expect(written.map((x) => x.当前任务)).toEqual(['独立一', '独立二', '独立三']);
+    expect(written.every((x) => x.用户选择的续写方向 === '独立生活')).toBe(true);
+    expect(memories[1].先前故事状态.events).toEqual(['事件1']);
+    expect(written[2].持续更新的故事状态.events).toEqual(['事件1', '事件2']);
+    expect(ending?.用户选择的方向).toBe('独立生活');
+    expect(ending?.最新故事状态.events).toEqual(['事件1', '事件2', '事件3']);
+    expect(result.state?.events).toHaveLength(3);
   });
 
   it('returns an analysis error after two incompatible plans without writing', async () => {

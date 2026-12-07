@@ -38,6 +38,7 @@ export interface LLMResponse {
   text: string;
   model: string;
   streamed: boolean;
+  finishReason?: string;
   usage?: { prompt_tokens?: number; completion_tokens?: number };
 }
 
@@ -149,14 +150,16 @@ async function callGemini(cfg: ApiConfig, req: LLMRequest): Promise<LLMResponse>
 
     let text = '';
     let usage: LLMResponse['usage'];
+    let finishReason: string | undefined;
     if (stream) {
       await readSSE(res, (data) => {
         try {
           const json = JSON.parse(data) as {
-            candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
+            candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> }; finishReason?: string }>;
             usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
           };
           for (const cand of json.candidates ?? []) {
+            if (cand.finishReason) finishReason = cand.finishReason;
             for (const part of cand.content?.parts ?? []) {
               if (part.text && !part.thought) {
                 text += part.text;
@@ -181,6 +184,7 @@ async function callGemini(cfg: ApiConfig, req: LLMRequest): Promise<LLMResponse>
         candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> }; finishReason?: string }>;
         usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
       };
+      finishReason = json.candidates?.[0]?.finishReason;
       text = (json.candidates ?? [])
         .flatMap((c) => c.content?.parts ?? [])
         .map((p) => p.thought ? '' : p.text ?? '')
@@ -192,7 +196,7 @@ async function callGemini(cfg: ApiConfig, req: LLMRequest): Promise<LLMResponse>
       };
     }
     if (!text.trim()) throw new LLMError('模型返回空内容（可能触发安全策略或输出被截断）', 200, true);
-    return { text, model, streamed: stream, usage };
+    return { text, model, streamed: stream, usage, finishReason };
   } catch (err) {
     throw networkHint(err);
   } finally {
@@ -250,10 +254,11 @@ async function callOpenAICompatible(cfg: ApiConfig, req: LLMRequest, useMaxCompl
       };
       const text = json.choices?.map((c) => c.message?.content ?? '').join('') ?? '';
       if (!text.trim()) throw new LLMError('模型返回空内容', 200, true);
-      return { text, model: modelOf(cfg), streamed: false, usage: json.usage };
+      return { text, model: modelOf(cfg), streamed: false, usage: json.usage, finishReason: json.choices?.[0]?.finish_reason };
     }
 
     let text = '';
+    let finishReason: string | undefined;
     let usage: LLMResponse['usage'];
     await readSSE(res, (data) => {
       try {
@@ -262,6 +267,7 @@ async function callOpenAICompatible(cfg: ApiConfig, req: LLMRequest, useMaxCompl
           usage?: { prompt_tokens?: number; completion_tokens?: number };
         };
         for (const choice of json.choices ?? []) {
+          if (choice.finish_reason) finishReason = choice.finish_reason;
           const piece = choice.delta?.content;
           if (piece) {
             text += piece;
@@ -275,7 +281,7 @@ async function callOpenAICompatible(cfg: ApiConfig, req: LLMRequest, useMaxCompl
       return 'continue';
     });
     if (!text.trim()) throw new LLMError('流式响应为空（该端点可能不支持 stream）', 200, true);
-    return { text, model: modelOf(cfg), streamed: true, usage };
+    return { text, model: modelOf(cfg), streamed: true, usage, finishReason };
   } catch (err) {
     throw networkHint(err);
   } finally {
